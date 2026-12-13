@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="在庫管理">
+  <title>バーコード在庫管理</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --primary: #007AFF;
+      --success: #34C759;
+      --danger: #FF3B30;
+      --bg: #f2f2f7;
+      --card: #ffffff;
+      --text: #1c1c1e;
+      --sub: #8e8e93;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 90px;
+      min-height: 100vh;
+    }
+    header {
+      background: var(--card);
+      padding: 16px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 1px 0 rgba(0,0,0,0.1);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { font-size: 1.25rem; font-weight: 700; }
+    .summary {
+      display: flex;
+      gap: 12px;
+      padding: 16px;
+      overflow-x: auto;
+    }
+    .summary-card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 14px 18px;
+      min-width: 120px;
+      flex: 1;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .summary-card .label { font-size: 0.75rem; color: var(--sub); }
+    .summary-card .value { font-size: 1.25rem; font-weight: 700; margin-top: 4px; }
+    .summary-card.profit .value { color: var(--success); }
+    .container { padding: 0 16px 20px; }
+    .search-box {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 10px;
+      background: var(--card);
+      font-size: 1rem;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .product-list { display: flex; flex-direction: column; gap: 10px; }
+    .product-card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .product-info { flex: 1; min-width: 0; }
+    .product-name { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; }
+    .product-barcode { font-size: 0.8rem; color: var(--sub); margin-bottom: 8px; }
+    .product-prices { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.9rem; }
+    .price-item span { color: var(--sub); font-size: 0.75rem; display: block; }
+    .profit { color: var(--success); font-weight: 600; }
+    .btn-icon {
+      background: none;
+      border: none;
+      font-size: 1.3rem;
+      padding: 6px;
+      cursor: pointer;
+      color: var(--sub);
+    }
+    .bottom-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: var(--card);
+      padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+      display: flex;
+      gap: 12px;
+      box-shadow: 0 -1px 10px rgba(0,0,0,0.08);
+      z-index: 100;
+    }
+    .btn {
+      flex: 1;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-secondary { background: #e5e5ea; color: var(--text); }
+    .btn-danger { background: var(--danger); color: white; }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 200;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal {
+      background: var(--card);
+      width: 100%;
+      max-width: 500px;
+      border-radius: 20px 20px 0 0;
+      padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .modal h2 { font-size: 1.2rem; margin-bottom: 20px; }
+    .form-group { margin-bottom: 16px; }
+    .form-group label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--sub);
+      margin-bottom: 6px;
+    }
+    .form-group input {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid #d1d1d6;
+      border-radius: 10px;
+      font-size: 1rem;
+    }
+    .form-group input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 24px;
+    }
+    #reader {
+      width: 100%;
+      max-width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    #reader video { border-radius: 12px !important; }
+    .scan-result {
+      background: #e8f5e9;
+      border-radius: 10px;
+      padding: 12px;
+      margin: 12px 0;
+      font-size: 0.95rem;
+      text-align: center;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--sub);
+    }
+    .empty-state .icon { font-size: 3rem; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📦 在庫管理</h1>
+    <button class="btn-icon" onclick="exportData()" title="エクスポート">📤</button>
+  </header>
+
+  <div class="summary" id="summary">
+    <div class="summary-card">
+      <div class="label">登録商品</div>
+      <div class="value" id="totalProducts">0</div>
+    </div>
+    <div class="summary-card profit">
+      <div class="label">合計利益</div>
+      <div class="value" id="totalProfit">¥0</div>
+    </div>
+  </div>
+
+  <div class="container">
+    <input type="text" class="search-box" id="searchInput" placeholder="商品名・バーコードで検索..." oninput="renderList()">
+    <div class="product-list" id="productList"></div>
+  </div>
+
+  <div class="bottom-bar">
+    <button class="btn btn-secondary" onclick="openManualAdd()">手動追加</button>
+    <button class="btn btn-primary" onclick="openScanner()">📷 スキャン</button>
+  </div>
+
+  <!-- スキャナーモーダル -->
+  <div class="modal-overlay" id="scannerModal">
+    <div class="modal">
+      <h2>バーコードをスキャン</h2>
+      <div id="reader"></div>
+      <div id="scanResult" class="scan-result" style="display:none;"></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeScanner()">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 商品編集モーダル -->
+  <div class="modal-overlay" id="editModal">
+    <div class="modal">
+      <h2 id="editTitle">商品を登録</h2>
+      <div class="form-group">
+        <label>バーコード</label>
+        <input type="text" id="editBarcode" readonly>
+      </div>
+      <div class="form-group">
+        <label>商品名 *</label>
+        <input type="text" id="editName" placeholder="例：コカ・コーラ 500ml">
+      </div>
+      <div class="form-group">
+        <label>仕入れ値（円） *</label>
+        <input type="number" id="editCost" placeholder="100" inputmode="decimal">
+      </div>
+      <div class="form-group">
+        <label>販売価格（円） *</label>
+        <input type="number" id="editPrice" placeholder="150" inputmode="decimal">
+      </div>
+      <div class="form-group">
+        <label>利益（自動計算）</label>
+        <input type="text" id="editProfit" readonly style="background:#f5f5f5;">
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeEdit()">キャンセル</button>
+        <button class="btn btn-primary" onclick="saveProduct()">保存</button>
+      </div>
+      <button class="btn btn-danger" id="deleteBtn" style="width:100%; margin-top:12px; display:none;" onclick="deleteProduct()">削除</button>
+    </div>
+  </div>
+
+  <script>
+    let products = JSON.parse(localStorage.getItem('barcodeProducts') || '[]');
+    let html5QrCode = null;
+    let currentBarcode = null;
+    let editingId = null;
+
+    // 利益計算の自動更新
+    document.getElementById('editCost').addEventListener('input', calcProfit);
+    document.getElementById('editPrice').addEventListener('input', calcProfit);
+
+    function calcProfit() {
+      const cost = parseFloat(document.getElementById('editCost').value) || 0;
+      const price = parseFloat(document.getElementById('editPrice').value) || 0;
+      const profit = price - cost;
+      document.getElementById('editProfit').value = '¥' + profit.toLocaleString() + (profit >= 0 ? ' （利益）' : ' （損失）');
+    }
+
+    function saveToStorage() {
+      localStorage.setItem('barcodeProducts', JSON.stringify(products));
+      renderList();
+      updateSummary();
+    }
+
+    function updateSummary() {
+      document.getElementById('totalProducts').textContent = products.length;
+      const total = products.reduce((sum, p) => sum + (p.price - p.cost), 0);
+      document.getElementById('totalProfit').textContent = '¥' + total.toLocaleString();
+    }
+
+    function renderList() {
+      const query = document.getElementById('searchInput').value.toLowerCase();
+      const list = document.getElementById('productList');
+      const filtered = products.filter(p =>
+        p.name.toLowerCase().includes(query) || p.barcode.includes(query)
+      );
+
+      if (filtered.length === 0) {
+        list.innerHTML = `
+          <div class="empty-state">
+            <div class="icon">📦</div>
+            <p>${products.length === 0 ? 'まだ商品がありません<br>スキャンして登録しましょう' : '該当する商品がありません'}</p>
+          </div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(p => {
+        const profit = p.price - p.cost;
+        return `
+          <div class="product-card" onclick="editProduct('${p.id}')">
+            <div class="product-info">
+              <div class="product-name">${escapeHtml(p.name)}</div>
+              <div class="product-barcode">${p.barcode}</div>
+              <div class="product-prices">
+                <div class="price-item"><span>仕入れ</span>¥${p.cost.toLocaleString()}</div>
+                <div class="price-item"><span>販売</span>¥${p.price.toLocaleString()}</div>
+                <div class="price-item"><span>利益</span><span class="profit">¥${profit.toLocaleString()}</span></div>
+              </div>
+            </div>
+            <button class="btn-icon" onclick="event.stopPropagation(); editProduct('${p.id}')">✏️</button>
+          </div>`;
+      }).join('');
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // スキャナー
+    function openScanner() {
+      document.getElementById('scannerModal').classList.add('show');
+      document.getElementById('scanResult').style.display = 'none';
+      html5QrCode = new Html5Qrcode("reader");
+      const config = {
+        fps: 10,
+        qrbox: { width: 250, height: 150 },
+        aspectRatio: 1.0,
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.CODE_39,
+          Html5QrcodeSupportedFormats.QR_CODE
+        ]
+      };
+      html5QrCode.start(
+        { facingMode: "environment" },
+        config,
+        onScanSuccess,
+        () => {}
+      ).catch(err => {
+        alert('カメラを起動できませんでした。Safariの設定でカメラ許可を確認してください。\n' + err);
+        closeScanner();
+      });
+    }
+
+    function onScanSuccess(decodedText) {
+      // 連続読み取り防止
+      html5QrCode.pause(true);
+      currentBarcode = decodedText;
+      const resultEl = document.getElementById('scanResult');
+      resultEl.style.display = 'block';
+      resultEl.textContent = `読み取り成功: ${decodedText}`;
+
+      // 少し待ってから編集画面へ
+      setTimeout(() => {
+        closeScanner();
+        openEdit(decodedText);
+      }, 600);
+    }
+
+    function closeScanner() {
+      if (html5QrCode) {
+        html5QrCode.stop().then(() => {
+          html5QrCode.clear();
+          html5QrCode = null;
+        }).catch(() => {});
+      }
+      document.getElementById('scannerModal').classList.remove('show');
+    }
+
+    // 商品編集
+    function openEdit(barcode) {
+      const existing = products.find(p => p.barcode === barcode);
+      editingId = existing ? existing.id : null;
+      currentBarcode = barcode;
+
+      document.getElementById('editTitle').textContent = existing ? '商品を編集' : '商品を登録';
+      document.getElementById('editBarcode').value = barcode;
+      document.getElementById('editName').value = existing ? existing.name : '';
+      document.getElementById('editCost').value = existing ? existing.cost : '';
+      document.getElementById('editPrice').value = existing ? existing.price : '';
+      document.getElementById('deleteBtn').style.display = existing ? 'block' : 'none';
+      calcProfit();
+      document.getElementById('editModal').classList.add('show');
+      document.getElementById('editName').focus();
+    }
+
+    function openManualAdd() {
+      const barcode = prompt('バーコード番号を入力してください（手動）');
+      if (barcode && barcode.trim()) {
+        openEdit(barcode.trim());
+      }
+    }
+
+    function editProduct(id) {
+      const p = products.find(x => x.id === id);
+      if (p) openEdit(p.barcode);
+    }
+
+    function closeEdit() {
+      document.getElementById('editModal').classList.remove('show');
+      editingId = null;
+      currentBarcode = null;
+    }
+
+    function saveProduct() {
+      const name = document.getElementById('editName').value.trim();
+      const cost = parseFloat(document.getElementById('editCost').value);
+      const price = parseFloat(document.getElementById('editPrice').value);
+
+      if (!name) { alert('商品名を入力してください'); return; }
+      if (isNaN(cost) || isNaN(price)) { alert('仕入れ値と販売価格を正しく入力してください'); return; }
+
+      if (editingId) {
+        const idx = products.findIndex(p => p.id === editingId);
+        products[idx] = { ...products[idx], name, cost, price };
+      } else {
+        // 同じバーコードがあれば上書き
+        const idx = products.findIndex(p => p.barcode === currentBarcode);
+        if (idx >= 0) {
+          products[idx] = { ...products[idx], name, cost, price };
+        } else {
+          products.unshift({
+            id: Date.now().toString(),
+            barcode: currentBarcode,
+            name,
+            cost,
+            price,
+            createdAt: new Date().toISOString()
+          });
+        }
+      }
+      saveToStorage();
+      closeEdit();
+    }
+
+    function deleteProduct() {
+      if (!confirm('この商品を削除しますか？')) return;
+      products = products.filter(p => p.id !== editingId);
+      saveToStorage();
+      closeEdit();
+    }
+
+    function exportData() {
+      if (products.length === 0) {
+        alert('エクスポートするデータがありません');
+        return;
+      }
+      const csv = [
+        ['バーコード', '商品名', '仕入れ値', '販売価格', '利益'].join(','),
+        ...products.map(p => [
+          p.barcode,
+          `"${p.name.replace(/"/g, '""')}"`,
+          p.cost,
+          p.price,
+          p.price - p.cost
+        ].join(','))
+      ].join('\n');
+
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `在庫_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // 初期表示
+    renderList();
+    updateSummary();
+  </script>
+</body>
+</html>
